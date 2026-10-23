@@ -1,0 +1,12 @@
+*.gguf
+*.bin
+*.wav
+*.mp3
+*.exe
+*.dll
+*.log
+recordings/
+transcripts.log
+__pycache__/
+.env
+*.db
