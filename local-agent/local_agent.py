@@ -79,22 +79,24 @@ def cool():
 
 
 def server_pids():
-    return [pid for pid, _ in tasks()]
+    return [pid for pid, _ in tasks() or []]
 
 
 def freeze(pids, on):
-    nt = ctypes.windll.ntdll
+    """Suspend or resume those processes; returns how many Windows actually suspended or resumed."""
+    nt, done = ctypes.windll.ntdll, 0
     for pid in pids:
         h = ctypes.windll.kernel32.OpenProcess(0x0800, False, pid)      # PROCESS_SUSPEND_RESUME
         if h:
-            (nt.NtSuspendProcess if on else nt.NtResumeProcess)(ctypes.c_void_p(h))
+            done += (nt.NtSuspendProcess if on else nt.NtResumeProcess)(ctypes.c_void_p(h)) == 0
             ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(h))
+    return done
 
 
 class HeatWatch:
     """While a job runs: freeze the model server at PAUSE_C, let it go on at COOL_C. `with HeatWatch(): ...`"""
     def __enter__(self):
-        self.done, self.paused = threading.Event(), 0
+        self.done, self.paused, self.unguarded = threading.Event(), 0, False
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
         return self
@@ -105,7 +107,12 @@ class HeatWatch:
             if t is None or t < PAUSE_C:
                 continue
             pids = server_pids()
-            freeze(pids, True)
+            if not freeze(pids, True):
+                # seen from a sandbox that may not list or open the server process: say so instead of claiming a pause
+                print(f"GPU at {t:.0f} C mid-job and the model server could NOT be paused (process not listed or not openable)", file=sys.stderr)
+                self.unguarded = True
+                self.done.wait(60)
+                continue
             print(f"GPU at {t:.0f} C mid-job: model server paused until {COOL_C} C", file=sys.stderr)
             t0 = time.time()
             while not self.done.is_set() and (gpu_c() or 0) >= COOL_C:
@@ -145,18 +152,22 @@ def loaded():
 
 
 def tasks():
-    """[(pid, working set in GB)] for the model server processes."""
-    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-    rows = [line.strip().strip('"').split('","') for line in out.splitlines() if line.lower().startswith(tuple('"' + n for n in SERVERS))]
+    """[(pid, working set in GB)] for the model server processes; None when Windows would not list processes at all."""
+    r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True)
+    if r.returncode != 0 or '","' not in r.stdout:
+        return None
+    rows = [line.strip().strip('"').split('","') for line in r.stdout.splitlines() if line.lower().startswith(tuple('"' + n for n in SERVERS))]
     return [(int(r[1]), int(r[-1].strip(" K").replace(",", "")) / 2**20) for r in rows]
 
 
-def server_gb():
-    return sum(gb for _, gb in tasks())
+def server_ram():
+    """'5.4 GB of RAM', or a plain statement that it could not be read: an empty list while the server answers is not zero."""
+    t = tasks()
+    return f"{sum(gb for _, gb in t):.1f} GB of RAM" if t else "RAM not readable (its process is not listed, so the heat pause cannot reach it either)"
 
 
 def status():
-    print(f"model server: {'up: ' + loaded() + ', ' + format(server_gb(), '.1f') + ' GB of RAM' if up() else 'down'} ({URL})")
+    print(f"model server: {'up: ' + loaded() + ', ' + server_ram() if up() else 'down'} ({URL})")
     print(f"ComfyUI: {'up (shares the GPU: stop one before using the other)' if listening(8188) else 'down'}")
     t = gpu_c()
     print(f"GPU: {'no reading' if t is None else format(t, '.0f') + ' C'} (new jobs wait above {HOT_C} C)")
@@ -167,7 +178,7 @@ def wait_up(build):
     for _ in range(120):
         time.sleep(3)
         if up():
-            print(f"model server up: {loaded()}, holding {server_gb():.1f} GB of RAM", file=sys.stderr)
+            print(f"model server up: {loaded()}, {server_ram()}", file=sys.stderr)
             return
     sys.exit("The model server did not answer within 6 minutes. See the server-agent log in the logs folder.")
 
@@ -260,7 +271,7 @@ def ask(a):
     print(f"{loaded()}: {u.get('prompt_tokens', '?')} tokens in at {t.get('prompt_per_second', 0):.0f}/s, "
           f"{u.get('completion_tokens', '?')} out at {t.get('predicted_per_second', 0):.0f}/s, {time.time() - t0:.0f} s, "
           f"finish: {choice.get('finish_reason')}, GPU {gpu_c() or 0:.0f} C"
-          + (f", paused {heat.paused:.0f} s to cool" if heat.paused else ""), file=sys.stderr)
+          + (f", paused {heat.paused:.0f} s to cool" if heat.paused else "") + (", RAN HOT WITHOUT A PAUSE" if heat.unguarded else ""), file=sys.stderr)
     if a.image and u.get("prompt_tokens", 0) < 200 * len(a.image):
         fail("The server took in too few tokens for the images attached, so it did not see them. Nothing written.")
     if choice.get("finish_reason") == "length":

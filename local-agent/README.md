@@ -35,6 +35,9 @@ Each of these came from a real failure on this machine (details in `notes\quant-
 - **Hermes pointed elsewhere.** `agent` refuses to run if Hermes's `config.yaml` no longer points at this
   server, and passes the project's `AGENTS.md` in the prompt because `--ignore-rules` (used to keep a personal
   persona and memory out of project work) skips it.
+- **A guard that cannot see the server.** From a sandbox Windows may refuse to list or open the server
+  process. RAM then reads as "not readable" instead of 0.0 GB, and a heat pause that suspended nothing says so
+  and marks the run as having run hot, instead of reporting a pause that did not happen.
 - **Two callers starting the server at once** (a lock file), and **callers hanging** on the server's inherited
   stdout.
 
