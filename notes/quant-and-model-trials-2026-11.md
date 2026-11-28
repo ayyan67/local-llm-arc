@@ -122,15 +122,44 @@ described accurately (2,082 and 1,739 image tokens); four lines asked for by sce
 file, all word for word, with no invented scene ids; and all six lines quoted in the review exist in the file.
 The review's own summary had three factual slips, about the same as the llama.cpp runs at temperature 1.0.
 
-What this does not cover: Hermes or any multi-turn tool loop on inferzero, MTP, the 4-bit or MXFP4 files,
-Qwen3.8-27B, anything near the 131K limit, and stability over hours. Its RAM use grows to about 10.5 GB (the
+What this does not cover: Hermes or any multi-turn tool loop on inferzero, the 4-bit or MXFP4 files, anything
+near the 131K limit, and stability over hours (Qwen3.8-27B and MTP are in section 6). Its RAM use grows to about 10.5 GB (the
 expert RAM tier), which gives back most of the 3-bit file's RAM advantage. It is one afternoon on an
 experimental backend whose A770 path is still being tuned.
 
-## 6. Not tried
+## 6. Qwen3.8-27B on inferzero: faster than on llama.cpp, MTP helps, still slower and hotter than the MoE
+
+Same release as section 5, the 27B IQ3_S file and BF16 projector from section 2, 16,384-token context. One
+request per row: the 10K-token script with a summary instruction (10,347 tokens in), temperature 0, thinking
+off, 359 tokens out each time.
+
+| 27B setup | Cached input | Prompt | Generation | Wall time |
+|---|---|---|---|---|
+| Plain | 0 | 379 t/s | 13.3 t/s | 54.3 s |
+| Plain, same request again | 10,340 tokens | | 13.3 t/s | 27.2 s |
+| Embedded MTP (`--mtp --no-dflash`) | 0 | 719 t/s | 17.0 t/s | 35.6 s |
+
+- Generation is 13 t/s plain against 11 on llama.cpp Vulkan, and here MTP is a gain (17 t/s, 217 of 379 drafts
+  accepted) where on llama.cpp it was a loss (7 t/s). The requests differ between the two backends, so read
+  the comparison loosely. This did not reproduce the 22 t/s others report for this card.
+- The MTP row followed a server restart with kernels already compiled, so its higher prompt speed cannot be
+  put down to drafting. All three answers were byte-for-byte identical.
+- The 35B MoE on the same engine did the comparable prompt in 13 s (section 5): about a third of the fastest
+  27B time.
+- Heat: a watcher read the hottest GPU sensor every second and ended the server at 88 C. A long review with
+  thinking on hit that limit before answering, plain and again with MTP after a cool-down. The 27B has not
+  finished that job on either backend; the MoE finished it on both.
+- Vision works: it named a blue square then a red circle in a generated 600x360 PNG (273 image tokens).
+- Its short summary blurred a conditional outcome in the script (it reported a refusal where the character
+  refuses one thing and can agree to another). One summary is not a quality comparison.
+
+Verdict unchanged: on this card the 35B MoE on inferzero is the daily choice.
+
+## 7. Not tried
 
 - The A770 SYCL/ESIMD fork of llama.cpp, which reports large gains for Qwen3.8-27B.
-- inferzero beyond section 5: Qwen3.8-27B (reported at 22 t/s there against 11 here), MTP, Hermes sessions.
+- inferzero with Hermes or any multi-turn tool loop, the 4-bit or MXFP4 files, or anything near the context
+  limit.
 - A llama.cpp build new enough for the MoE expert cache (`--moe-cache-mib`). Build 10472 does not have the flag.
-- Qwen3.8-27B answer quality, Inkling-2-Mini, LFM2.5-24B-A2B, any small helper model.
+- A finished quality comparison for Qwen3.8-27B, Inkling-2-Mini, LFM2.5-24B-A2B, any small helper model.
 - SYCL for any of the above.
