@@ -22,7 +22,8 @@ except ImportError:
     Image = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-URL = "http://127.0.0.1:8080"
+URL = os.environ.get("LOCAL_AGENT_URL", "http://127.0.0.1:8080")   # set it to try another server, e.g. inferzero on :8090
+SERVERS = ("llama-server.exe", "serverz.exe")      # processes measured and heat-paused; only llama-server is started or stopped here
 MODEL = "qwen3.6-35b-a3b"         # the alias both launchers give the server; Hermes asks for it by this name
 BUILDS = {"q4": "start-agent.bat", "q3": "start-agent-q3.bat"}   # looked for in ROOT, then in ROOT/launchers
 MIN_FREE_GB = {"q4": 14, "q3": 8}   # cautious floors; see README.md here before changing them
@@ -78,8 +79,7 @@ def cool():
 
 
 def server_pids():
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-    return [int(line.split('","')[1]) for line in out.splitlines() if "llama-server" in line]
+    return [pid for pid, _ in tasks()]
 
 
 def freeze(pids, on):
@@ -137,15 +137,22 @@ def up():
 
 
 def loaded():
-    """What the running server says it has loaded: 'file.gguf, N tokens of context, vision'."""
+    """What the running server says it has loaded: 'file.gguf, N tokens of context, vision'. llama.cpp and inferzero differ in shape."""
     p = get("/props") or {}
-    ctx = (p.get("default_generation_settings") or {}).get("n_ctx", "?")
-    return f"{os.path.basename(p.get('model_path', '?'))}, {ctx} tokens of context{', vision' if (p.get('modalities') or {}).get('vision') else ''}"
+    ctx = (p.get("default_generation_settings") or {}).get("n_ctx") or p.get("n_ctx", "?")
+    name = os.path.basename(p.get("model_path") or p.get("model") or "?") + (f" on {p['engine']}" if p.get("engine") else "")
+    return f"{name}, {ctx} tokens of context{', vision' if (p.get('modalities') or {}).get('vision') else ''}"
+
+
+def tasks():
+    """[(pid, working set in GB)] for the model server processes."""
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    rows = [line.strip().strip('"').split('","') for line in out.splitlines() if line.lower().startswith(tuple('"' + n for n in SERVERS))]
+    return [(int(r[1]), int(r[-1].strip(" K").replace(",", "")) / 2**20) for r in rows]
 
 
 def server_gb():
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-    return sum(int(line.split('","')[-1].strip('" K\n').replace(",", "")) for line in out.splitlines() if "llama-server" in line) / 2**20
+    return sum(gb for _, gb in tasks())
 
 
 def status():

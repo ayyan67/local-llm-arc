@@ -61,7 +61,7 @@ File: ISTA-DASLab `Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf` (12.1 GB) with its BF16 v
 - The 24K run was stopped by hand at 94 C, above the driver's own 90 C limit, with prompt speed already halved.
   No quality comparison was made for this model: it never finished the review job.
 
-Verdict for this card and this backend: stay on Qwen3.6-35B-A3B. A newer dense 27B is not an upgrade if it
+Verdict for this card and stock llama.cpp: stay on Qwen3.6-35B-A3B. A newer dense 27B is not an upgrade if it
 runs at half the speed, a quarter of the context and ten degrees hotter.
 
 ## 3. Heat
@@ -97,10 +97,40 @@ runs at half the speed, a quarter of the context and ten degrees hotter.
 - **Two quantizations behind one alias are indistinguishable to the client.** Ask the server: `/props` returns
   `model_path` and the context size.
 
-## 5. Not tried
+## 5. inferzero with the same 3-bit file: several times faster at reading, faster at writing, cooler
 
-- inferzero and the A770 SYCL/ESIMD fork: both report much higher A770 numbers than stock llama.cpp, for both
-  model families. They are the obvious next experiment; nothing here measures them.
+[inferzero](https://github.com/rizagp/inferzero) is a separate Level Zero inference engine (Apache-2.0) that reads
+the same GGUF files and serves an OpenAI-compatible API. It lists discrete Arc cards as experimental. Release
+2026.11.28.01, started by hand with
+`serverz.exe -m ...UD-IQ3_S.gguf --mmproj ...mmproj-F16.gguf --port 8090 --ctx auto --alias qwen3.6-35b-a3b`;
+it chose a 131,072-token context. Same file, same prompts and same client script as section 1.
+
+| | llama.cpp Vulkan b10472 (64K) | inferzero (131K) |
+|---|---|---|
+| 10,382-token prompt, thinking off | 192 t/s in, 26 t/s out, 61 s | 1,358 t/s in, 40 t/s out, 13 s |
+| Same prompt sent again | not measured | 5 s (prefix reused) |
+| Structured review, thinking on (10,752 in) | 6,494 tokens out, 5 min 48 s | 2,430 t/s in, 7,134 tokens out at 29 t/s, 4 min 10 s |
+| 49,575-token prompt (four files), thinking off | not run | 784 t/s in, 28 t/s out, 75 s |
+| Short answers | 26 to 28 t/s | 36 to 43 t/s |
+| Server RAM | 4.9 GB at load, 6.3 GB after jobs | 3.3 GB at load, 10.4 to 10.7 GB after jobs |
+| GPU after the job | 80 to 86 C | 66 to 80 C |
+
+Correctness checks on inferzero, all passed: a sum with thinking on; JSON extraction; `enable_thinking: false`;
+a tool call (`tool_calls` returned with the right function and arguments); a 1920x1080 PNG and a WebP sprite
+described accurately (2,082 and 1,739 image tokens); four lines asked for by scene and keyword out of the
+10K-token file at temperature 0, all returned word for word; four lines out of the 49.6K-token prompt, one per
+file, all word for word, with no invented scene ids; and all six lines quoted in the review exist in the file.
+The review's own summary had three factual slips, about the same as the llama.cpp runs at temperature 1.0.
+
+What this does not cover: Hermes or any multi-turn tool loop on inferzero, MTP, the 4-bit or MXFP4 files,
+Qwen3.8-27B, anything near the 131K limit, and stability over hours. Its RAM use grows to about 10.5 GB (the
+expert RAM tier), which gives back most of the 3-bit file's RAM advantage. It is one afternoon on an
+experimental backend whose A770 path is still being tuned.
+
+## 6. Not tried
+
+- The A770 SYCL/ESIMD fork of llama.cpp, which reports large gains for Qwen3.8-27B.
+- inferzero beyond section 5: Qwen3.8-27B (reported at 22 t/s there against 11 here), MTP, Hermes sessions.
 - A llama.cpp build new enough for the MoE expert cache (`--moe-cache-mib`). Build 10472 does not have the flag.
 - Qwen3.8-27B answer quality, Inkling-2-Mini, LFM2.5-24B-A2B, any small helper model.
 - SYCL for any of the above.

@@ -30,6 +30,10 @@ benchmark suite.
   RAM at 64K + vision where UD-Q4_K_XL (22.4GB) holds 13.2GB, generates at 26 vs 23 t/s, and ingests prompts
   at 192 vs 228 t/s. On one real long-document review both quoted the source accurately. On a 32GB machine
   the 3-bit file is the easier daily build.
+- **inferzero vs llama.cpp Vulkan, same 3-bit file (Nov 2026):** a 10K-token prompt goes in at 1,358 t/s
+  instead of 192 and comes out at 40 t/s instead of 26; a 49.6K-token prompt takes 75 s end to end; the card
+  runs cooler (66-80C). Exact-quote retrieval, vision, JSON and a tool call all checked out. Experimental
+  backend, one afternoon, no agent sessions yet.
 - **A newer dense model is not an upgrade on this backend:** Qwen3.8-27B (IQ3_S, 12.1GB) runs at 11 t/s with
   every layer on the card at 16K, 6 t/s at 32K with `--fit on`, and its MTP speculative decoding made it slower
   (7 t/s at 100% draft acceptance). It also pushed the card to 94C.
@@ -48,7 +52,7 @@ are in `notes/arc-benchmarks.md`.
 |---|---|
 | `notes/arc-benchmarks.md` | llama.cpp on the A770: every config tried, with prompt/generation speeds, the coopmat and flash-attention findings, flags explained, driver notes. |
 | `notes/image-gen.md` | ComfyUI on PyTorch XPU: Anima / Z-Image / Qwen-Image-Edit timings, VRAM coexistence rules, Open WebUI image loop, first-run checklist. |
-| `notes/quant-and-model-trials-2026-11.md` | Nov 2026: 3-bit vs 4-bit of the 35B MoE, context cost and the KV arithmetic, Qwen3.8-27B dense and MTP on Vulkan, heat limits, and the integration pitfalls (WebP, JSON fences, reasoning and `max_tokens`). |
+| `notes/quant-and-model-trials-2026-11.md` | Nov 2026: 3-bit vs 4-bit of the 35B MoE, context cost and the KV arithmetic, inferzero vs llama.cpp on the same file, Qwen3.8-27B dense and MTP on Vulkan, heat limits, and the integration pitfalls (WebP, JSON fences, reasoning and `max_tokens`). |
 | `local-agent/` | `local_agent.py`: one stdlib script that lets other tools and coding agents call the local model (`ask` for one answer, `agent` for a Hermes run in a folder), with RAM, GPU-contention and heat guards; plus a `SKILL.md` that makes Claude Code and Codex aware of it. |
 | `launchers/` | The `.bat`/`.ps1` launchers: one per model config, plus `start-all` / `stop-all` / `kill-all` for the ComfyUI + model server + Open WebUI stack. They expect `bin\`, `models\` and `logs\` under `%LLM_HOME%` (defaults to the parent of `launchers\`). |
 | `hermes/` | The spec, profile template and three skills I wrote on top of NousResearch's [hermes-agent](https://github.com/NousResearch/hermes-agent). |

@@ -38,6 +38,12 @@ Each of these came from a real failure on this machine (details in `notes\quant-
 - **Two callers starting the server at once** (a lock file), and **callers hanging** on the server's inherited
   stdout.
 
+## Another server on another port
+
+`LOCAL_AGENT_URL` points `ask` and `status` at a different OpenAI-compatible server, for example inferzero on
+`http://127.0.0.1:8090`. The script reads either server's `/props`, measures and heat-pauses `serverz.exe` as well
+as `llama-server.exe`, but only ever starts or stops llama.cpp: start the other server yourself.
+
 ## Making coding agents aware of it
 
 `SKILL.md` here is a skill in the format both Claude Code and Codex read. Copy it to
