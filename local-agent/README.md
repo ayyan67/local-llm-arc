@@ -32,9 +32,12 @@ Each of these came from a real failure on this machine (details in `notes\quant-
   that are not PNG or JPEG are converted first (the server drops WebP without an error), and a prompt-token
   count too small for the images sent fails the call.
 - **Not knowing what answered.** Every call prints the model file and context size the server reports.
-- **Hermes pointed elsewhere.** `agent` refuses to run if Hermes's `config.yaml` no longer points at this
-  server, and passes the project's `AGENTS.md` in the prompt because `--ignore-rules` (used to keep a personal
-  persona and memory out of project work) skips it.
+- **Hermes's own config and side requests.** `agent` runs Hermes with `HERMES_HOME` set to `hermes-home\`
+  beside the script and writes that folder's `config.yaml` each run. The endpoint is the server in use;
+  session titles are off, because that side request stalled every model call for 30 s (section 7 of the
+  November notes); and the folder holds no API keys, so no fallback can reach a hosted model. A personal
+  Hermes install's persona, memory and skills stay out of project work. The project's `AGENTS.md` is passed
+  in the prompt because `--ignore-rules` skips it.
 - **A guard that cannot see the server.** From a sandbox Windows may refuse to list or open the server
   process. RAM then reads as "not readable" instead of 0.0 GB, and a heat pause that suspended nothing says so
   and marks the run as having run hot, instead of reporting a pause that did not happen.
@@ -43,7 +46,7 @@ Each of these came from a real failure on this machine (details in `notes\quant-
 
 ## Another server on another port
 
-`LOCAL_AGENT_URL` points `ask` and `status` at a different OpenAI-compatible server, for example inferzero on
+`LOCAL_AGENT_URL` points `ask`, `agent` and `status` at a different OpenAI-compatible server, for example inferzero on
 `http://127.0.0.1:8090`. The script reads either server's `/props`, measures and heat-pauses `serverz.exe` as well
 as `llama-server.exe`, but only ever starts or stops llama.cpp: start the other server yourself.
 
@@ -63,6 +66,6 @@ folder, then in `launchers\` under it. Windows only (`tasklist`, `taskkill`, `nt
 ## Checked and not checked
 
 Checked with real answers on both builds: `ask` with text, files, images, `--no-think`, `--json`, a cut-off
-answer; `agent` on a two-step file task; start through a captured pipe; process suspend and resume.
+answer; `agent` on a two-step file task (also against inferzero); start through a captured pipe; process suspend and resume.
 Not checked: the heat pause firing on a live job, two real callers racing to start, `--yolo`, Hermes's `web`
 and `vision` toolsets, prompts near the context limit.

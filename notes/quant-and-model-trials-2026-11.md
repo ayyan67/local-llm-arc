@@ -31,7 +31,7 @@ tokens out. Server RAM is the working set of `llama-server.exe` after load.
   Q4 reasoned for 10,174 tokens (8 min 40 s), IQ3_S for 6,494 (5 min 48 s). One job cannot separate their
   judgement; it did not show the 3-bit file falling apart.
 - Hermes (tool calling) completed the same two-step file task correctly on both: 160 s on Q4, 135 s on IQ3_S.
-  Most of that is the agent's own prompt and tool schema, not the task.
+  Most of that turned out to be a stalled side request, not the task or the model: section 7.
 - One unexplained number: IQ3_S at 64K took a long prompt in at 114 t/s once, after several jobs back to
   back, and at 192 t/s when re-run from a fresh load. Heat is the suspect (section 3); not confirmed.
 
@@ -122,8 +122,8 @@ described accurately (2,082 and 1,739 image tokens); four lines asked for by sce
 file, all word for word, with no invented scene ids; and all six lines quoted in the review exist in the file.
 The review's own summary had three factual slips, about the same as the llama.cpp runs at temperature 1.0.
 
-What this does not cover: Hermes or any multi-turn tool loop on inferzero, the 4-bit or MXFP4 files, anything
-near the 131K limit, and stability over hours (Qwen3.8-27B and MTP are in section 6). Its RAM use grows to about 10.5 GB (the
+What this does not cover: the 4-bit or MXFP4 files, anything near the 131K limit, and stability over hours
+(Qwen3.8-27B and MTP are in section 6, one short Hermes task in section 7). Its RAM use grows to about 10.5 GB (the
 expert RAM tier), which gives back most of the 3-bit file's RAM advantage. It is one afternoon on an
 experimental backend whose A770 path is still being tuned.
 
@@ -155,11 +155,47 @@ off, 359 tokens out each time.
 
 Verdict unchanged: on this card the 35B MoE on inferzero is the daily choice.
 
-## 7. Not tried
+## 7. Hermes on inferzero, and the title request that cost every agent run about 90 seconds
+
+The two-step file task from section 1 (read a six-line file, write a result file, rename the original: three
+model calls of 5,800 to 6,300 input tokens each, nearly all of it the agent's own prompt and tool schema) on
+inferzero with the 3-bit file, 131K context:
+
+| Setup | Wall time | Result |
+|---|---|---|
+| llama.cpp Vulkan, Hermes's normal config (section 1) | 135 s | correct |
+| inferzero, Hermes's normal config | 99 s, 98 s | correct both times |
+| inferzero, session titles off | 25 s, 17 s | correct both times |
+
+- Most of the 98 s was not the model. Hermes sends a second request alongside the model calls to name the
+  session (`auxiliary.title_generation`, 30 s timeout, three attempts). On a server with one slot the two
+  collide: the agent log shows each of the three model calls returning 2 to 5 s after a title attempt timed
+  out (latencies 35, 30 and 28 s), while the server's own timing for the last call was 0.8 s of prompt and
+  1.4 s of generation.
+- The agent log for the llama.cpp runs earlier in the day shows the same pattern (first call 64 s with two
+  title timeouts inside it), so the 160 s and 135 s in section 1 include it. Those were not re-timed.
+- Sent alone, the title request returns in 1.4 s, and empty: it is capped at 64 tokens and this model spends
+  them all on reasoning. With thinking disabled it answers in 0.3 s. Why the two requests stall each other
+  instead of queueing was not established.
+- After the third timeout Hermes moves to its fallback chain, which its log announces as a paid lane (a
+  hosted model through OpenRouter). No key for it is configured on this machine and the log marks it
+  unhealthy 2 ms later, so I take it that nothing was sent; there was no network capture. With a key set, a
+  local-only session would send its opening exchange to a hosted model to get a title.
+- Fix used: `auxiliary.title_generation.enabled: false`. Hermes has no flag or environment variable for it,
+  so `local_agent.py` now runs Hermes with `HERMES_HOME` set to a folder of its own and writes that folder's
+  config each run: the endpoint is the server in use, titles are off, and there are no API keys in it. That
+  also makes `LOCAL_AGENT_URL` apply to `agent`.
+- With titles off the three calls took 5.0, 4.7 and 2.6 s (about 5,800 tokens read uncached on the first,
+  94 to 98% of the prompt reused on the next two) and the run 17 s end to end. The 25 s run was the first
+  from a brand-new Hermes home.
+- This is one six-line task, run twice each way. It says nothing about long sessions, large tool outputs or
+  context near the limit.
+
+## 8. Not tried
 
 - The A770 SYCL/ESIMD fork of llama.cpp, which reports large gains for Qwen3.8-27B.
-- inferzero with Hermes or any multi-turn tool loop, the 4-bit or MXFP4 files, or anything near the context
-  limit.
+- inferzero with a long Hermes session, the 4-bit or MXFP4 files, or anything near the context limit.
+- The Hermes task on llama.cpp with session titles off.
 - A llama.cpp build new enough for the MoE expert cache (`--moe-cache-mib`). Build 10472 does not have the flag.
 - A finished quality comparison for Qwen3.8-27B, Inkling-2-Mini, LFM2.5-24B-A2B, any small helper model.
 - SYCL for any of the above.

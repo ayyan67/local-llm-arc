@@ -39,6 +39,7 @@ python <LLM_HOME>\local-agent\local_agent.py agent --in C:\path\to\project < tas
 ```
 
 - Runs Hermes once in that folder with `file,terminal` tools and prints its final message. `-t file,terminal,web,vision` changes the toolsets; `--max-turns N` (default 40).
+- Hermes runs from the script's own home (`local-agent\hermes-home`), not the user's personal one: no persona, memory, skills or API keys from their own agent are in play, and its sessions are kept apart.
 - It runs with `--ignore-rules`, so the user's personal agent memory and persona stay out of project work.
 - Hermes asks approval for commands it considers dangerous, and nobody is there to approve: such a step fails. Pass `--yolo` only when the user has agreed to that for this task.
 
@@ -46,7 +47,7 @@ python <LLM_HOME>\local-agent\local_agent.py agent --in C:\path\to\project < tas
 
 - **It shares the GPU with ComfyUI.** `start` refuses while ComfyUI is up (port 8188) or free RAM is under 14 GB. Do not pass `--force` without the user's say-so: loading the model on a full PC can freeze it. If it refuses, tell the user what is in the way.
 - **Two builds of Qwen3.6-35B-A3B.** `--build q3` (3-bit, holds about 5 GB of RAM, needs 8 free, 26-29 tokens/s) or `--build q4` (4-bit, holds 13 GB, needs 14 free, 22-24 tokens/s, slightly faster at reading). The default flag is q4; prefer q3 when RAM is short, which is usual on this PC. On one real review job they were equally accurate. The flag only matters when the server has to be started; a running server is used as it is. Every call prints on stderr the model file that answered: report that, not the flag you passed.
-- **Speed, measured.** Loading takes about 25 s. Writing runs at 22 to 28 tokens/s and thinking counts: a cold read of one 10,000-token script took 6 to 9 minutes. A trivial two-step `agent` task took over 2 minutes. Budget for it and keep jobs small.
+- **Speed, measured.** Loading takes about 25 s. Writing runs at 22 to 28 tokens/s and thinking counts: a cold read of one 10,000-token script took 6 to 9 minutes. A trivial two-step `agent` task takes about 20 s on inferzero; on llama.cpp it took over 2 minutes before a stalled Hermes side request was switched off on 2026-11-28, and has not been re-timed since. Budget for it and keep jobs small.
 - **Heat.** The script guards the card itself: a new job waits at 84 C, and mid-job the server is paused at 88 C and resumed at 78 C (the driver's limit is 90 C). A job that sits still for minutes may be cooling, not hung; the stderr line says how long it paused. Back-to-back jobs do run the card to 80-86 C, so leave gaps in a long batch.
 - **Failures are loud.** A cut-off, empty or non-JSON answer exits with code 2 and writes nothing: raise `--max-tokens` or use `--no-think`, do not retry blindly.
 - **Images.** Any format works (WebP is converted for you). The model described a CG and a sprite accurately; still check what it says against the picture when it matters.

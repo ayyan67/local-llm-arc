@@ -27,8 +27,8 @@ SERVERS = ("llama-server.exe", "serverz.exe")      # processes measured and heat
 MODEL = "qwen3.6-35b-a3b"         # the alias both launchers give the server; Hermes asks for it by this name
 BUILDS = {"q4": "start-agent.bat", "q3": "start-agent-q3.bat"}   # looked for in ROOT, then in ROOT/launchers
 MIN_FREE_GB = {"q4": 14, "q3": 8}   # cautious floors; see README.md here before changing them
-HERMES_HOME = os.path.join(os.environ.get("LOCALAPPDATA", ""), "hermes")
-HERMES = os.path.join(HERMES_HOME, "hermes-agent", "bin", "hermes.exe")
+HERMES = os.path.join(os.environ.get("LOCALAPPDATA", ""), "hermes", "hermes-agent", "bin", "hermes.exe")
+AGENT_HOME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hermes-home")   # Hermes config and sessions for these runs
 LOCK = os.path.join(tempfile.gettempdir(), "local_agent_start.lock")
 # The Arc driver gives 90 C as the card's maximum. This card idles at 60 to 78 C, so cooling targets under about 76 only add waiting.
 HOT_C, PAUSE_C, COOL_C = 84, 88, 78
@@ -288,21 +288,22 @@ def ask(a):
     emit(answer, a.out)
 
 
-def hermes_is_local():
-    """Hermes takes its endpoint from its own config: refuse to run if that no longer points at this server."""
-    try:
-        with open(os.path.join(HERMES_HOME, "config.yaml"), encoding="utf-8") as f:
-            cfg = f.read()
-    except OSError:
-        return False
-    return "base_url: http://127.0.0.1:8080/v1" in cfg or "base_url: http://localhost:8080/v1" in cfg
+def agent_home():
+    """Give Hermes a home of this script's own instead of the owner's. Its config points at the server in use, it holds
+    no API keys for a fallback to reach an outside service with, and session titles are off: on a one-slot server that
+    side request collides with each model call and times out three times, 30 s apiece."""
+    p = get("/props") or {}
+    ctx = (p.get("default_generation_settings") or {}).get("n_ctx") or p.get("n_ctx") or 65536
+    os.makedirs(AGENT_HOME, exist_ok=True)
+    with open(os.path.join(AGENT_HOME, "config.yaml"), "w", encoding="utf-8") as f:
+        f.write(f"model:\n  default: {MODEL}\n  provider: custom\n  base_url: {URL}/v1\n  context_length: {ctx}\n"
+                "auxiliary:\n  title_generation:\n    enabled: false\nterminal:\n  backend: local\n  cwd: .\n  timeout: 180\n")
+    return AGENT_HOME
 
 
 def agent(a):
     if not os.path.isfile(HERMES):
         sys.exit("Hermes is not installed at " + HERMES)
-    if not hermes_is_local():
-        sys.exit("Hermes's config.yaml no longer points at " + URL + "/v1, so this run would not use the local model. Not started.")
     work = os.path.abspath(a.dir)
     task = prompt_text(a.prompt)
     rules = os.path.join(work, "AGENTS.md")
@@ -313,13 +314,14 @@ def agent(a):
     cool()
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
         f.write(task)
-    # --ignore-rules keeps the owner's personal agent memory, persona and skills out of project work
+    # --ignore-rules keeps Hermes's default persona and any AGENTS.md it finds on its own out of the prompt
     cmd = [HERMES, "chat", "-Q", "--query-file", f.name, "--in", work, "--ignore-rules", "--provider", "custom", "-m", MODEL,
            "-t", a.toolsets, "--max-turns", str(a.max_turns)] + (["--yolo"] if a.yolo else [])
     t0 = time.time()
     try:
         with HeatWatch():
-            run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 env=dict(os.environ, HERMES_HOME=agent_home()))
     finally:
         os.unlink(f.name)
     print(f"{loaded()}: Hermes finished in {time.time() - t0:.0f} s, exit {run.returncode}, GPU {gpu_c() or 0:.0f} C", file=sys.stderr)

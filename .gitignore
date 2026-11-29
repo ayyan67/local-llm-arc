@@ -10,3 +10,4 @@ transcripts.log
 __pycache__/
 .env
 *.db
+local-agent/hermes-home/
